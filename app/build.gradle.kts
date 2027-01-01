@@ -1,7 +1,12 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Présent seulement sur la machine qui publie ; sans lui, l'APK release n'est pas signé.
+val keystoreFile = rootProject.file("keystore.properties")
 
 android {
     namespace = "local.mp3player"
@@ -13,6 +18,16 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+    }
+    if (keystoreFile.exists()) {
+        val keystore = Properties().apply { keystoreFile.inputStream().use { load(it) } }
+        signingConfigs.create("release") {
+            storeFile = file(keystore.getProperty("storeFile"))
+            storePassword = keystore.getProperty("storePassword")
+            keyAlias = keystore.getProperty("keyAlias")
+            keyPassword = keystore.getProperty("storePassword")
+        }
+        buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("release") }
     }
     buildFeatures { compose = true }
     compileOptions {
