@@ -18,8 +18,13 @@ data class LibraryData(
 ) {
     fun tagsOf(fileName: String): List<Tag> = assigned[fileName].orEmpty().let { ids -> tags.filter { it.id in ids } }
 
-    fun assign(fileName: String, ids: Set<Int>) =
-        copy(assigned = if (ids.isEmpty()) assigned - fileName else assigned + (fileName to ids))
+    /** Associe le tag au morceau, ou le retire s'il y est déjà. */
+    fun toggleTag(fileName: String, id: Int): LibraryData {
+        val ids = assigned[fileName].orEmpty().let { if (id in it) it - id else it + id }
+        return copy(assigned = if (ids.isEmpty()) assigned - fileName else assigned + (fileName to ids))
+    }
+
+    fun forget(fileName: String) = copy(assigned = assigned - fileName, added = added - fileName)
 
     /** Crée le tag, ou le remplace si son id existe déjà. */
     fun putTag(tag: Tag) =

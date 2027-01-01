@@ -2,6 +2,7 @@ package local.mp3player
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,11 @@ fun PlayerScreen(playing: NowPlaying, cover: ImageBitmap?, player: PlayerViewMod
     ) {
         val wheelSize = minOf(maxWidth * 0.68f, maxHeight * 0.42f)
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().weight(1f).background(Palette.Green), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().weight(1f).background(Palette.Green)
+                    .pointerInput(playing.id) { detectTapGestures(onLongPress = { onEdit() }) },
+                contentAlignment = Alignment.Center,
+            ) {
                 if (cover != null) {
                     Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 } else {
@@ -69,11 +74,6 @@ fun PlayerScreen(playing: NowPlaying, cover: ImageBitmap?, player: PlayerViewMod
                 IconAction(
                     R.drawable.ic_chevron_down, stringResource(R.string.close), onClose,
                     Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 14.dp, top = 8.dp)
-                        .background(Color.White, CircleShape),
-                )
-                IconAction(
-                    R.drawable.ic_dots_vertical, stringResource(R.string.edit), onEdit,
-                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 14.dp, top = 8.dp)
                         .background(Color.White, CircleShape),
                 )
             }

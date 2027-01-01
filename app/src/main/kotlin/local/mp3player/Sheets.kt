@@ -1,12 +1,18 @@
 package local.mp3player
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,17 +27,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +65,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -124,21 +140,22 @@ fun EditSheet(
     track: Track,
     data: LibraryData,
     library: LibraryViewModel,
-    onSave: (title: String, artist: String, tags: Set<Int>, cover: Bitmap?) -> Unit,
+    onSave: (title: String, artist: String, cover: Bitmap?) -> Unit,
+    onDelete: () -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(track.title) }
-    var artist by remember { mutableStateOf(track.artist.orEmpty()) }
-    var chosen by remember { mutableStateOf(data.assigned[track.fileName].orEmpty()) }
+    var title by rememberSaveable { mutableStateOf(track.title) }
+    var artist by rememberSaveable { mutableStateOf(track.artist.orEmpty()) }
+    val assigned = data.assigned[track.fileName].orEmpty()
     var picked by remember { mutableStateOf<Bitmap?>(null) }
     var creating by remember { mutableStateOf(false) }
     val editable = canEditInfo(track.fileName)
 
     val current by produceState<Bitmap?>(null, track) { value = loadCover(context, track.uri, track.cover) }
-    val picker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
+    val useImage = { uri: Uri ->
+        scope.launch {
             try {
                 picked = readPickedImage(context, uri)
             } catch (e: CancellationException) {
@@ -149,6 +166,10 @@ fun EditSheet(
             }
         }
     }
+    val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) useImage(uri) }
+    val camera = rememberLauncherForActivityResult(TakeCoverPhoto) { taken -> if (taken) useImage(photoUri(context)) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var choosingCover by remember { mutableStateOf(false) }
 
     Sheet(stringResource(R.string.edit), onClose) {
         Row(
@@ -163,7 +184,32 @@ fun EditSheet(
                     track.fileName, style = MaterialTheme.typography.bodySmall, color = Palette.Gray,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                OutlinedChip(stringResource(R.string.choose_cover), R.drawable.ic_photo) { picker.launch(arrayOf("image/*")) }
+                Box {
+                    OutlinedChip(stringResource(R.string.choose_cover), R.drawable.ic_photo) { choosingCover = true }
+                    DropdownMenu(choosingCover, { choosingCover = false }, containerColor = Color.White) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.from_gallery)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_photo), null) },
+                            onClick = {
+                                choosingCover = false
+                                gallery.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.from_camera)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_camera), null) },
+                            onClick = {
+                                choosingCover = false
+                                try {
+                                    camera.launch(photoUri(context))
+                                } catch (e: ActivityNotFoundException) {
+                                    Log.w("EditSheet", "Pas d'appareil photo", e)
+                                    Toast.makeText(context, R.string.no_camera, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
         FieldLabel(stringResource(R.string.title))
@@ -174,25 +220,106 @@ fun EditSheet(
         FieldLabel(stringResource(R.string.tags))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             data.tags.forEach { tag ->
-                if (tag.id in chosen) TagChip(tag, icon = R.drawable.ic_check) { chosen = chosen - tag.id }
-                else OutlinedChip(tag.name) { chosen = chosen + tag.id }
+                // Enregistré dès l'appui, sans attendre le bouton Enregistrer.
+                val toggle = { library.toggleTag(track, tag.id) }
+                if (tag.id in assigned) TagChip(tag, icon = R.drawable.ic_check, onClick = toggle)
+                else OutlinedChip(tag.name, onClick = toggle)
             }
             OutlinedChip(stringResource(R.string.new_tag), R.drawable.ic_plus) { creating = true }
         }
         MainButton(stringResource(R.string.save)) {
-            onSave(title, artist, chosen, picked)
+            onSave(title, artist, picked)
             onClose()
         }
+        LinkAction(R.drawable.ic_trash, stringResource(R.string.delete_track)) { confirmDelete = true }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.delete_track_title), style = MaterialTheme.typography.titleLarge) },
+            text = { Text(stringResource(R.string.delete_track_text, track.fileName)) },
+            confirmButton = {
+                TextButton({ onDelete(); onClose() }) { Text(stringResource(R.string.delete), color = Palette.Danger) }
+            },
+            dismissButton = {
+                TextButton({ confirmDelete = false }) { Text(stringResource(R.string.cancel), color = Palette.Ink) }
+            },
+            containerColor = Color.White,
+        )
     }
     if (creating) {
         TagSheet(
             null, data,
             onSave = { tag ->
                 library.putTag(tag)
-                chosen = chosen + tag.id
+                library.toggleTag(track, tag.id)
             },
             onDelete = {},
         ) { creating = false }
+    }
+}
+
+private fun photoUri(context: Context): Uri {
+    val file = File(context.cacheDir, "camera/photo.jpg").apply { parentFile?.mkdirs() }
+    return FileProvider.getUriForFile(context, context.packageName + ".files", file)
+}
+
+/** Autorise explicitement l'appareil photo à écrire dans notre fichier. */
+private object TakeCoverPhoto : TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent = super.createIntent(context, input).apply {
+        clipData = ClipData.newRawUri(null, input)
+        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QueueSheet(player: PlayerViewModel, onClose: () -> Unit) {
+    val queue by player.queue.collectAsStateWithLifecycle()
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null,
+        containerColor = Color.White,
+    ) {
+        Row(Modifier.padding(start = 18.dp, end = 6.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.queue), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            IconAction(R.drawable.ic_x, stringResource(R.string.close), onClose)
+        }
+        LazyColumn(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            itemsIndexed(queue, key = { _, item -> item.id }) { index, item ->
+                Column(Modifier.padding(horizontal = 18.dp)) {
+                    if (index == 0) FieldLabel(stringResource(R.string.now_playing))
+                    if (index == 1) FieldLabel(stringResource(R.string.up_next))
+                }
+                val playing = index == 0
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (playing) Palette.Green else Color.Transparent)
+                        .clickable(enabled = !playing) { player.playFromQueue(item.id) }
+                        .heightIn(min = 52.dp)
+                        .padding(start = 18.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        trackLabel(item.title, item.artist), Modifier.weight(1f),
+                        color = if (playing) Palette.GreenInk else Palette.Ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!playing) {
+                        IconAction(
+                            R.drawable.ic_x, stringResource(R.string.remove_from_queue),
+                            { player.removeFromQueue(item.id) }, tint = Palette.Gray,
+                        )
+                    }
+                }
+                HorizontalDivider(color = Palette.Line)
+            }
+            if (queue.size == 1) item {
+                Text(stringResource(R.string.queue_empty), Modifier.padding(18.dp), color = Palette.Gray)
+            }
+        }
     }
 }
 

@@ -114,11 +114,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeTag(id: Int) = updateData { it.removeTag(id) }
 
-    fun saveTrack(
-        track: Track, title: String, artist: String, tagIds: Set<Int>, cover: Bitmap?, player: PlayerViewModel,
-    ) {
+    fun toggleTag(track: Track, id: Int) = updateData { it.toggleTag(track.fileName, id) }
+
+    fun saveTrack(track: Track, title: String, artist: String, cover: Bitmap?, player: PlayerViewModel) {
         val tree = _state.value.folder ?: return
-        updateData { it.assign(track.fileName, tagIds) }
         val newTitle = title.trim()
         val newArtist = artist.trim()
         val infoChanged = newTitle != track.title || newArtist != track.artist.orEmpty()
@@ -146,6 +145,23 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             }
             refresh()?.join()
             player.endEdit(_state.value.tracks?.find { it.id == track.id } ?: track)
+        }
+    }
+
+    /** Efface le fichier du téléphone. Sa pochette dans covers/ n'est pas touchée. */
+    fun deleteTrack(track: Track, player: PlayerViewModel) {
+        viewModelScope.launch {
+            try {
+                files.withLock { withContext(NonCancellable) { musicFolder.delete(track) } }
+                player.removeFromQueue(track.id)
+                _state.update { state -> state.copy(tracks = state.tracks?.filter { it.id != track.id }) }
+                updateData { it.forget(track.fileName) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("LibraryViewModel", "Suppression impossible : ${track.fileName}", e)
+                Toast.makeText(getApplication(), R.string.delete_error, Toast.LENGTH_LONG).show()
+            }
         }
     }
 

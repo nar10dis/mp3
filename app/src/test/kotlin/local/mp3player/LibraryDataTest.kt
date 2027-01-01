@@ -8,7 +8,7 @@ import org.junit.Test
 class LibraryDataTest {
     private val calm = Tag(1, "Calme", TagColor.PURPLE)
     private val road = Tag(2, "Route", TagColor.ORANGE)
-    private val data = LibraryData(listOf(calm, road)).assign("a.m4a", setOf(1, 2)).assign("b.mp3", setOf(2))
+    private val data = LibraryData(listOf(calm, road)).toggleTag("a.m4a", 1).toggleTag("a.m4a", 2).toggleTag("b.mp3", 2)
 
     private fun track(file: String, title: String, artist: String? = null, modified: Long = 0) =
         Track(file, file, title, artist, cover = null, modified = modified)
@@ -43,6 +43,17 @@ class LibraryDataTest {
         val first = LibraryData().withSeen(mapOf("a" to 5L), now = 100)
         val second = first.withSeen(mapOf("a" to 90L, "b" to 7L), now = 200)
         assertEquals(mapOf("a" to 5L, "b" to 200L), second.added)
+    }
+
+    @Test fun `un morceau supprime puis remis est nouveau`() {
+        val seen = data.withSeen(mapOf("a.m4a" to 5L, "b.mp3" to 6L), now = 9).forget("a.m4a")
+        assertEquals(emptyList<Tag>(), seen.tagsOf("a.m4a"))
+        assertEquals(50L, seen.withSeen(mapOf("a.m4a" to 5L), now = 50).added["a.m4a"])
+    }
+
+    @Test fun `un second appui retire le tag`() {
+        assertEquals(listOf(road), data.toggleTag("a.m4a", 1).tagsOf("a.m4a"))
+        assertFalse("b.mp3" in data.toggleTag("b.mp3", 2).assigned)
     }
 
     @Test fun `filtre par tag`() = assertEquals(listOf("a.m4a"), visible(tag = 1))

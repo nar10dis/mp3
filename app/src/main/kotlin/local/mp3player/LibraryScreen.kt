@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,7 @@ fun LibraryScreen(library: LibraryViewModel = viewModel(), player: PlayerViewMod
     val nowPlaying by player.nowPlaying.collectAsStateWithLifecycle()
     val cover by player.cover.collectAsStateWithLifecycle()
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var showQueue by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var editedId by rememberSaveable { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -107,7 +109,7 @@ fun LibraryScreen(library: LibraryViewModel = viewModel(), player: PlayerViewMod
                     }
                 }
                 nowPlaying?.let { playing ->
-                    NowPlayingBar(playing, cover, player) { showPlayer = true }
+                    NowPlayingBar(playing, cover, player, onQueue = { showQueue = true }) { showPlayer = true }
                 }
             }
             AnimatedVisibility(
@@ -122,13 +124,15 @@ fun LibraryScreen(library: LibraryViewModel = viewModel(), player: PlayerViewMod
             }
         }
     }
+    if (showQueue) QueueSheet(player) { showQueue = false }
     if (showSettings) {
         SettingsSheet(state.folder, data, library, chooseFolder) { showSettings = false }
     }
     state.tracks?.find { it.id == editedId }?.let { track ->
         EditSheet(
             track, data, library,
-            onSave = { title, artist, tags, picked -> library.saveTrack(track, title, artist, tags, picked, player) },
+            onSave = { title, artist, picked -> library.saveTrack(track, title, artist, picked, player) },
+            onDelete = { library.deleteTrack(track, player) },
             onClose = { editedId = null },
         )
     }
@@ -241,9 +245,13 @@ private fun Library(
 @Composable
 private fun TrackRow(track: Track, tags: List<Tag>, active: Boolean, onEdit: () -> Unit, onClick: () -> Unit) {
     val ink = if (active) Palette.GreenInk else Palette.Ink
-    Column(Modifier.background(if (active) Palette.Green else Color.Transparent).clickable(onClick = onClick)) {
+    Column(
+        Modifier.background(if (active) Palette.Green else Color.Transparent).combinedClickable(
+            onLongClickLabel = stringResource(R.string.edit), onLongClick = onEdit, onClick = onClick,
+        ),
+    ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 18.dp),
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -252,14 +260,15 @@ private fun TrackRow(track: Track, tags: List<Tag>, active: Boolean, onEdit: () 
                 val outline = if (active) Modifier.border(1.5.dp, Color.White, CircleShape) else Modifier
                 Box(Modifier.size(12.dp).background(tag.color.background, CircleShape).then(outline))
             }
-            IconAction(R.drawable.ic_dots_vertical, stringResource(R.string.edit), onEdit, tint = ink)
         }
         HorizontalDivider(color = Palette.Line)
     }
 }
 
 @Composable
-private fun NowPlayingBar(playing: NowPlaying, cover: ImageBitmap?, player: PlayerViewModel, onOpen: () -> Unit) {
+private fun NowPlayingBar(
+    playing: NowPlaying, cover: ImageBitmap?, player: PlayerViewModel, onQueue: () -> Unit, onOpen: () -> Unit,
+) {
     Column(Modifier.background(Palette.Bar).clickable(onClick = onOpen).navigationBarsPadding()) {
         HorizontalDivider(color = Palette.BarLine)
         Row(
@@ -270,6 +279,7 @@ private fun NowPlayingBar(playing: NowPlaying, cover: ImageBitmap?, player: Play
             Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
                 TitleAndArtist(playing, MaterialTheme.typography.titleMedium)
             }
+            IconAction(R.drawable.ic_playlist, stringResource(R.string.queue), onQueue)
             PlayPause(playing.isPlaying, player::togglePlay)
             IconAction(R.drawable.ic_player_skip_forward, stringResource(R.string.next), player::next)
         }

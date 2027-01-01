@@ -55,4 +55,18 @@
     <string name="purple">Violet</string>
     <string name="orange">Orange</string>
     <string name="red">Rouge</string>
+    <string name="from_gallery">Choisir dans la pellicule</string>
+    <string name="from_camera">Prendre une photo</string>
+    <string name="no_camera">Aucune appli d’appareil photo trouvée.</string>
+    <string name="queue">File d’attente</string>
+    <string name="now_playing">En lecture</string>
+    <string name="up_next">À suivre</string>
+    <string name="queue_empty">Rien après ce titre.</string>
+    <string name="remove_from_queue">Retirer de la file</string>
+    <string name="delete_track">Supprimer le morceau</string>
+    <string name="delete_track_title">Supprimer ce morceau ?</string>
+    <string name="delete_track_text">Le fichier « %1$s » sera effacé définitivement du téléphone.</string>
+    <string name="delete">Supprimer</string>
+    <string name="cancel">Annuler</string>
+    <string name="delete_error">Suppression impossible.</string>
 </resources>

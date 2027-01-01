@@ -101,6 +101,12 @@ class MusicFolder(private val context: Context) {
         write(track.cover ?: create(tree, folderId, "image/jpeg", track.fileName.substringBeforeLast('.') + ".jpg"), jpeg)
     }
 
+    suspend fun delete(track: Track) = withContext(Dispatchers.IO) {
+        if (!DocumentsContract.deleteDocument(context.contentResolver, track.uri)) {
+            throw IOException("Suppression refusée : ${track.fileName}")
+        }
+    }
+
     suspend fun readData(tree: Uri): String? = withContext(Dispatchers.IO) {
         findData(tree)?.let { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }
     }
