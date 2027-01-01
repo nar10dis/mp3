@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -14,6 +15,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 private const val MAX_SIZE = 1200
+
+/** Plus grand que la pochette finale, pour rester net après un zoom au recadrage. */
+private const val MAX_PICKED_SIZE = 2000
 
 /** covers/nom.jpg, sinon l'image intégrée au mp3, sinon null (la note de musique). */
 suspend fun loadCover(context: Context, mp3: Uri, cover: Uri?): Bitmap? = withContext(Dispatchers.IO) {
@@ -48,7 +52,7 @@ suspend fun readPickedImage(context: Context, uri: Uri): Bitmap = withContext(Di
     if (Build.VERSION.SDK_INT >= 28) {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val scale = MAX_SIZE.toFloat() / minOf(info.size.width, info.size.height)
+            val scale = MAX_PICKED_SIZE.toFloat() / minOf(info.size.width, info.size.height)
             if (scale < 1) {
                 decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
             }
@@ -56,6 +60,14 @@ suspend fun readPickedImage(context: Context, uri: Uri): Bitmap = withContext(Di
     } else {
         readFile(context, uri)?.let(::decode) ?: throw IOException("Image illisible")
     }
+}
+
+/** Garde le carré [square] de l'image, réduit à la taille d'une pochette. */
+suspend fun Bitmap.cropped(square: CropSquare): Bitmap = withContext(Dispatchers.Default) {
+    val scale = (MAX_SIZE.toFloat() / square.side).coerceAtMost(1f)
+    Bitmap.createBitmap(
+        this@cropped, square.left, square.top, square.side, square.side, Matrix().apply { setScale(scale, scale) }, true,
+    )
 }
 
 fun Bitmap.toJpeg(): ByteArray =

@@ -93,17 +93,30 @@ class MusicFolder(private val context: Context) {
     private fun List<Entry>.coversFolder() =
         find { it.isFolder && it.name.equals(COVERS_FOLDER, ignoreCase = true) }
 
-    /** Enregistre la pochette dans covers/, sous le nom exact du morceau. */
+    /** Enregistre la pochette dans covers/, sous le nom exact du morceau, à la place de l'ancienne. */
     suspend fun writeCover(tree: Uri, track: Track, jpeg: ByteArray) = withContext(Dispatchers.IO) {
         val root = DocumentsContract.getTreeDocumentId(tree)
         val folderId = list(tree, root).coversFolder()?.id
             ?: DocumentsContract.getDocumentId(create(tree, root, Document.MIME_TYPE_DIR, COVERS_FOLDER))
-        write(track.cover ?: create(tree, folderId, "image/jpeg", track.fileName.substringBeforeLast('.') + ".jpg"), jpeg)
+        val name = track.fileName.substringBeforeLast('.')
+        val old = list(tree, folderId).filter { !it.isFolder && coverBaseName(it.name) == name }
+            .map { DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
+        write(old.firstOrNull() ?: create(tree, folderId, "image/jpeg", "$name.jpg"), jpeg)
+        // nom.jpg et nom.jpeg peuvent coexister : il ne doit rester que la nouvelle.
+        old.drop(1).forEach { DocumentsContract.deleteDocument(context.contentResolver, it) }
     }
 
-    suspend fun delete(track: Track) = withContext(Dispatchers.IO) {
+    /** Efface le morceau, puis [cover] s'il y en a une. */
+    suspend fun delete(track: Track, cover: Uri?) = withContext(Dispatchers.IO) {
         if (!DocumentsContract.deleteDocument(context.contentResolver, track.uri)) {
             throw IOException("Suppression refusée : ${track.fileName}")
+        }
+        if (cover != null) {
+            try {
+                DocumentsContract.deleteDocument(context.contentResolver, cover)
+            } catch (e: Exception) {
+                Log.w("MusicFolder", "Pochette non supprimée : $cover", e) // le morceau, lui, l'est bien
+            }
         }
     }
 

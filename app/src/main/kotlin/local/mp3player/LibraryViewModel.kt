@@ -148,11 +148,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Efface le fichier du téléphone. Sa pochette dans covers/ n'est pas touchée. */
+    /** La pochette de covers/ à effacer avec le morceau, sauf si un autre l'utilise (a.mp3 et a.m4a). */
+    fun ownCover(track: Track): Uri? =
+        track.cover?.takeIf { cover -> _state.value.tracks.orEmpty().none { it.id != track.id && it.cover == cover } }
+
+    /** Efface du téléphone le fichier et sa pochette. */
     fun deleteTrack(track: Track, player: PlayerViewModel) {
         viewModelScope.launch {
             try {
-                files.withLock { withContext(NonCancellable) { musicFolder.delete(track) } }
+                files.withLock { withContext(NonCancellable) { musicFolder.delete(track, ownCover(track)) } }
                 player.removeFromQueue(track.id)
                 _state.update { state -> state.copy(tracks = state.tracks?.filter { it.id != track.id }) }
                 updateData { it.forget(track.fileName) }

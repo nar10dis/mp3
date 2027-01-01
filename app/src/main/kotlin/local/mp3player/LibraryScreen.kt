@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
@@ -12,6 +13,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,8 +49,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,9 +62,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -65,11 +77,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 fun LibraryScreen(library: LibraryViewModel = viewModel(), player: PlayerViewModel = viewModel()) {
@@ -104,7 +119,7 @@ fun LibraryScreen(library: LibraryViewModel = viewModel(), player: PlayerViewMod
                     val shown = remember(state.tracks, data, activeFilter, query, state.sort) {
                         state.tracks?.let { visibleTracks(it, data, activeFilter, query.orEmpty(), state.sort) }
                     }
-                    Library(state, shown, data, nowPlaying?.id, chooseFolder, onEdit = { editedId = it.id }) { track ->
+                    Library(state, shown, data, nowPlaying?.id, chooseFolder, { editedId = it.id }, player::playNext) { track ->
                         if (track.id == nowPlaying?.id) showPlayer = true else player.play(shown.orEmpty(), track)
                     }
                 }
@@ -217,6 +232,7 @@ private fun Library(
     playingId: String?,
     onChooseFolder: () -> Unit,
     onEdit: (Track) -> Unit,
+    onPlayNext: (Track) -> Unit,
     onPlay: (Track) -> Unit,
 ) {
     when {
@@ -234,7 +250,9 @@ private fun Library(
         )
         else -> LazyColumn(Modifier.fillMaxSize()) {
             items(shown, key = { it.id }) { track ->
-                TrackRow(track, data.tagsOf(track.fileName), track.id == playingId, { onEdit(track) }) { onPlay(track) }
+                SwipeToPlayNext({ onPlayNext(track) }) {
+                    TrackRow(track, data.tagsOf(track.fileName), track.id == playingId, { onEdit(track) }) { onPlay(track) }
+                }
             }
             // Sans bande de lecture, la fin de la liste doit rester au-dessus des boutons d'Android.
             if (playingId == null) item { Spacer(Modifier.navigationBarsPadding()) }
@@ -242,11 +260,52 @@ private fun Library(
     }
 }
 
+/** Glisser la ligne vers la droite puis relâcher : le titre sera lu ensuite. */
+@Composable
+private fun SwipeToPlayNext(onPlayNext: () -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    var offset by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val trigger = with(density) { 56.dp.toPx() }
+    val fling = with(density) { 400.dp.toPx() }
+    val limit = with(density) { 150.dp.toPx() }
+    val label = stringResource(R.string.play_next)
+    Box(
+        Modifier
+            .background(Palette.Ink)
+            .semantics { customActions = listOf(CustomAccessibilityAction(label) { onPlayNext(); true }) }
+            .draggable(
+                rememberDraggableState { delta ->
+                    val before = offset
+                    offset = (before + delta).coerceIn(0f, limit)
+                    if (before < trigger && offset >= trigger) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                Orientation.Horizontal,
+                onDragStopped = { velocity ->
+                    // Un petit coup sec suffit aussi.
+                    if (offset >= trigger || (offset > 0 && velocity > fling)) onPlayNext()
+                    scope.launch { animate(offset, 0f) { value, _ -> offset = value } }
+                },
+            ),
+    ) {
+        Row(
+            Modifier.align(Alignment.CenterStart).padding(start = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.ic_playlist), null, Modifier.size(20.dp), tint = Color.White)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = Color.White)
+        }
+        Box(Modifier.offset { IntOffset(offset.roundToInt(), 0) }) { content() }
+    }
+}
+
 @Composable
 private fun TrackRow(track: Track, tags: List<Tag>, active: Boolean, onEdit: () -> Unit, onClick: () -> Unit) {
     val ink = if (active) Palette.GreenInk else Palette.Ink
     Column(
-        Modifier.background(if (active) Palette.Green else Color.Transparent).combinedClickable(
+        Modifier.background(if (active) Palette.Green else Color.White).combinedClickable(
             onLongClickLabel = stringResource(R.string.edit), onLongClick = onEdit, onClick = onClick,
         ),
     ) {

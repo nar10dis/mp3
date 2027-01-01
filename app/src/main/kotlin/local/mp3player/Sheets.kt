@@ -150,6 +150,7 @@ fun EditSheet(
     var artist by rememberSaveable { mutableStateOf(track.artist.orEmpty()) }
     val assigned = data.assigned[track.fileName].orEmpty()
     var picked by remember { mutableStateOf<Bitmap?>(null) }
+    var toCrop by remember { mutableStateOf<Bitmap?>(null) }
     var creating by remember { mutableStateOf(false) }
     val editable = canEditInfo(track.fileName)
 
@@ -157,7 +158,7 @@ fun EditSheet(
     val useImage = { uri: Uri ->
         scope.launch {
             try {
-                picked = readPickedImage(context, uri)
+                toCrop = readPickedImage(context, uri)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -233,11 +234,24 @@ fun EditSheet(
         }
         LinkAction(R.drawable.ic_trash, stringResource(R.string.delete_track)) { confirmDelete = true }
     }
+    toCrop?.let { image ->
+        CropDialog(image, onCancel = { toCrop = null }) { square ->
+            toCrop = null
+            scope.launch { picked = image.cropped(square) }
+        }
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(stringResource(R.string.delete_track_title), style = MaterialTheme.typography.titleLarge) },
-            text = { Text(stringResource(R.string.delete_track_text, track.fileName)) },
+            text = {
+                val withCover = library.ownCover(track) != null
+                Text(
+                    stringResource(
+                        if (withCover) R.string.delete_track_cover_text else R.string.delete_track_text, track.fileName,
+                    ),
+                )
+            },
             confirmButton = {
                 TextButton({ onDelete(); onClose() }) { Text(stringResource(R.string.delete), color = Palette.Danger) }
             },

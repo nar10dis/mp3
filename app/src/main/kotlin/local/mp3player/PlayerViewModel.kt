@@ -3,6 +3,7 @@ package local.mp3player
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
@@ -40,6 +41,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     // On mélange la file nous-mêmes : le mélange de Media3 place le titre en cours n'importe où, même en dernier.
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private var shuffle = prefs.getBoolean("shuffle", false)
+
+    /** Titres glissés vers la droite, à lire ensuite. */
+    private val askedNext = mutableSetOf<String>()
 
     /** Le titre en cours, puis ceux à suivre. */
     private val _queue = MutableStateFlow<List<QueueItem>>(emptyList())
@@ -127,6 +131,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Joue ce titre, puis la suite de la liste (ou tout le reste, mélangé, en mode aléatoire). */
     fun play(tracks: List<Track>, track: Track) {
         val player = controller ?: return
+        askedNext.clear()
         val items = tracks.mapIndexed { i, it -> it.toMediaItem(order = i) }
         val index = tracks.indexOf(track)
         if (shuffle) {
@@ -168,6 +173,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             player.addMediaItems(around.after)
         }
         publish(player)
+    }
+
+    /** Place le titre juste après celui en cours ; s'il n'y a rien en lecture, il démarre. */
+    fun playNext(track: Track) {
+        val player = controller ?: return
+        if (player.mediaItemCount == 0) return play(listOf(track), track)
+        val current = player.currentMediaItemIndex
+        val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+        if (ids[current] == track.id) return
+        val position = nextPosition(ids, current, askedNext, track.id)
+        when (val from = ids.indexOf(track.id)) {
+            -1 -> player.addMediaItem(position, track.toMediaItem(player.getMediaItemAt(current).order))
+            else -> player.moveMediaItem(from, if (from < position) position - 1 else position)
+        }
+        askedNext += track.id
+        val message = getApplication<Application>().getString(R.string.added_next, track.title)
+        Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
     }
 
     fun playFromQueue(id: String) {

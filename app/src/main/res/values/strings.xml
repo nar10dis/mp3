@@ -69,4 +69,10 @@
     <string name="delete">Supprimer</string>
     <string name="cancel">Annuler</string>
     <string name="delete_error">Suppression impossible.</string>
+    <string name="delete_track_cover_text">Le fichier « %1$s » et sa pochette seront effacés définitivement du téléphone.</string>
+    <string name="play_next">Lire ensuite</string>
+    <string name="added_next">À suivre : %1$s</string>
+    <string name="crop">Recadrer</string>
+    <string name="crop_help">Déplace et zoome avec les doigts</string>
+    <string name="done">Valider</string>
 </resources>
