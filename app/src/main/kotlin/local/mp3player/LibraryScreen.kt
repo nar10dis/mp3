@@ -1,7 +1,5 @@
 package local.mp3player
 
-import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
@@ -16,42 +14,53 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -68,6 +77,9 @@ fun LibraryScreen(library: LibraryViewModel = viewModel(), player: PlayerViewMod
     val cover by player.cover.collectAsStateWithLifecycle()
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var editedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var filter by rememberSaveable { mutableStateOf<Int?>(null) }
+    var query by rememberSaveable { mutableStateOf<String?>(null) } // null = recherche fermée
 
     val picker = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
         if (uri != null) library.chooseFolder(uri)
@@ -75,13 +87,23 @@ fun LibraryScreen(library: LibraryViewModel = viewModel(), player: PlayerViewMod
     val chooseFolder = { picker.launch(state.folder) }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { library.refresh() }
 
+    val data = state.data ?: LibraryData()
+    val activeFilter = filter.takeIf { id -> data.tags.any { it.id == id } }
+
     Surface(Modifier.fillMaxSize()) {
         Box {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Header(showSettingsButton = state.hasFolder) { showSettings = true }
+            Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+                BackHandler(enabled = query != null) { query = null }
+                Header(state, query, onQuery = { query = it }, onSort = library::setSort) { showSettings = true }
+                if (state.tracks != null && data.tags.isNotEmpty()) {
+                    TagFilters(data.tags, activeFilter) { filter = it }
+                }
                 Box(Modifier.weight(1f)) {
-                    Library(state, nowPlaying?.id, chooseFolder) { tracks, track ->
-                        if (track.uri.toString() == nowPlaying?.id) showPlayer = true else player.play(tracks, track)
+                    val shown = remember(state.tracks, data, activeFilter, query, state.sort) {
+                        state.tracks?.let { visibleTracks(it, data, activeFilter, query.orEmpty(), state.sort) }
+                    }
+                    Library(state, shown, data, nowPlaying?.id, chooseFolder, onEdit = { editedId = it.id }) { track ->
+                        if (track.id == nowPlaying?.id) showPlayer = true else player.play(shown.orEmpty(), track)
                     }
                 }
                 nowPlaying?.let { playing ->
@@ -94,46 +116,121 @@ fun LibraryScreen(library: LibraryViewModel = viewModel(), player: PlayerViewMod
                 exit = slideOutVertically { it },
             ) {
                 BackHandler { showPlayer = false }
-                nowPlaying?.let { PlayerScreen(it, cover, player) { showPlayer = false } }
+                nowPlaying?.let { playing ->
+                    PlayerScreen(playing, cover, player, onEdit = { editedId = playing.id }) { showPlayer = false }
+                }
             }
         }
     }
     if (showSettings) {
-        SettingsSheet(state.folder, chooseFolder, library::refresh) { showSettings = false }
+        SettingsSheet(state.folder, data, library, chooseFolder) { showSettings = false }
+    }
+    state.tracks?.find { it.id == editedId }?.let { track ->
+        EditSheet(
+            track, data, library,
+            onSave = { title, artist, tags, picked -> library.saveTrack(track, title, artist, tags, picked, player) },
+            onClose = { editedId = null },
+        )
     }
 }
 
 @Composable
-private fun Header(showSettingsButton: Boolean, onSettings: () -> Unit) {
+private fun Header(
+    state: LibraryState,
+    query: String?,
+    onQuery: (String?) -> Unit,
+    onSort: (Sort) -> Unit,
+    onSettings: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 4.dp).heightIn(min = 48.dp),
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 4.dp).heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(R.string.music), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-        if (showSettingsButton) IconAction(R.drawable.ic_settings, stringResource(R.string.settings), onSettings)
+        if (query != null) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            InputField(
+                query, onQuery, Modifier.weight(1f).focusRequester(focus),
+                hint = stringResource(R.string.search_hint), action = ImeAction.Search,
+            )
+            IconAction(R.drawable.ic_x, stringResource(R.string.close), { onQuery(null) })
+        } else {
+            Text(stringResource(R.string.music), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            if (!state.tracks.isNullOrEmpty()) {
+                IconAction(R.drawable.ic_search, stringResource(R.string.search), { onQuery("") })
+                SortMenu(state.sort, onSort)
+            }
+            if (state.hasFolder) IconAction(R.drawable.ic_settings, stringResource(R.string.settings), onSettings)
+        }
+    }
+}
+
+@Composable
+private fun SortMenu(current: Sort, onSort: (Sort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconAction(R.drawable.ic_arrows_sort, stringResource(R.string.sort), { open = true })
+        DropdownMenu(open, onDismissRequest = { open = false }, containerColor = Color.White) {
+            Sort.entries.forEach { sort ->
+                val label = when (sort) {
+                    Sort.TITLE_ASC -> R.string.sort_title_asc
+                    Sort.TITLE_DESC -> R.string.sort_title_desc
+                    Sort.ADDED_DESC -> R.string.sort_added_desc
+                    Sort.ADDED_ASC -> R.string.sort_added_asc
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    onClick = { onSort(sort); open = false },
+                    modifier = Modifier.semantics { selected = sort == current },
+                    trailingIcon = { if (sort == current) Icon(painterResource(R.drawable.ic_check), null) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagFilters(tags: List<Tag>, active: Int?, onFilter: (Int?) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        item {
+            if (active == null) Chip(stringResource(R.string.all), Palette.Ink, Color.White) { onFilter(null) }
+            else OutlinedChip(stringResource(R.string.all)) { onFilter(null) }
+        }
+        items(tags, key = { it.id }) { tag ->
+            TagChip(tag, chosen = tag.id == active) { onFilter(if (tag.id == active) null else tag.id) }
+        }
     }
 }
 
 @Composable
 private fun Library(
     state: LibraryState,
+    shown: List<Track>?,
+    data: LibraryData,
     playingId: String?,
     onChooseFolder: () -> Unit,
-    onPlay: (List<Track>, Track) -> Unit,
+    onEdit: (Track) -> Unit,
+    onPlay: (Track) -> Unit,
 ) {
-    val tracks = state.tracks
     when {
         !state.hasFolder -> Message(
             stringResource(R.string.no_folder), stringResource(R.string.no_folder_help), onChooseFolder,
         )
         state.error -> Message(null, stringResource(R.string.folder_error), onChooseFolder)
-        tracks == null -> state.progress?.let {
+        state.tracks == null || shown == null -> state.progress?.let {
             Message(null, stringResource(R.string.scanning, it.done, it.total))
         }
-        tracks.isEmpty() -> Message(null, stringResource(R.string.empty_folder), onChooseFolder)
+        state.tracks.isEmpty() -> Message(null, stringResource(R.string.empty_folder), onChooseFolder)
+        shown.isEmpty() -> Text(
+            stringResource(R.string.no_result), Modifier.fillMaxWidth().padding(32.dp),
+            color = Palette.Gray, textAlign = TextAlign.Center,
+        )
         else -> LazyColumn(Modifier.fillMaxSize()) {
-            items(tracks, key = { it.uri.toString() }) { track ->
-                TrackRow(track, active = track.uri.toString() == playingId) { onPlay(tracks, track) }
+            items(shown, key = { it.id }) { track ->
+                TrackRow(track, data.tagsOf(track.fileName), track.id == playingId, { onEdit(track) }) { onPlay(track) }
             }
             // Sans bande de lecture, la fin de la liste doit rester au-dessus des boutons d'Android.
             if (playingId == null) item { Spacer(Modifier.navigationBarsPadding()) }
@@ -142,23 +239,22 @@ private fun Library(
 }
 
 @Composable
-private fun TrackRow(track: Track, active: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .background(if (active) Palette.Green else Color.Transparent)
-            .clickable(onClick = onClick)
-            .heightIn(min = 52.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(
-            track.label,
-            Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-            color = if (active) Palette.GreenInk else Palette.Ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = Palette.Line)
+private fun TrackRow(track: Track, tags: List<Tag>, active: Boolean, onEdit: () -> Unit, onClick: () -> Unit) {
+    val ink = if (active) Palette.GreenInk else Palette.Ink
+    Column(Modifier.background(if (active) Palette.Green else Color.Transparent).clickable(onClick = onClick)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(track.label, Modifier.weight(1f), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            tags.forEach { tag ->
+                val outline = if (active) Modifier.border(1.5.dp, Color.White, CircleShape) else Modifier
+                Box(Modifier.size(12.dp).background(tag.color.background, CircleShape).then(outline))
+            }
+            IconAction(R.drawable.ic_dots_vertical, stringResource(R.string.edit), onEdit, tint = ink)
+        }
+        HorizontalDivider(color = Palette.Line)
     }
 }
 
@@ -240,48 +336,3 @@ private fun Message(title: String?, text: String, onChooseFolder: (() -> Unit)? 
         }
     }
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SettingsSheet(folder: Uri?, onChooseFolder: () -> Unit, onRescan: () -> Unit, onClose: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onClose, dragHandle = null, containerColor = Color.White) {
-        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 22.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.settings), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                IconAction(R.drawable.ic_x, stringResource(R.string.close), onClose)
-            }
-            Text(
-                stringResource(R.string.music_folder), Modifier.padding(top = 8.dp, bottom = 5.dp),
-                style = MaterialTheme.typography.bodySmall, color = Palette.Gray,
-            )
-            val shape = RoundedCornerShape(9.dp)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Palette.Field)
-                    .border(1.dp, Palette.FieldLine, shape)
-                    .clickable(onClick = onChooseFolder)
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(folder?.let(::folderPath).orEmpty(), Modifier.weight(1f))
-                Icon(painterResource(R.drawable.ic_folder), stringResource(R.string.choose_folder))
-            }
-            Row(
-                Modifier
-                    .padding(top = 8.dp)
-                    .clickable { onRescan(); onClose() }
-                    .heightIn(min = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(painterResource(R.drawable.ic_refresh), null)
-                Text(stringResource(R.string.rescan), style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-}
-
-/** "primary:Music/mp3" -> "/Music/mp3" */
-private fun folderPath(tree: Uri): String = "/" + DocumentsContract.getTreeDocumentId(tree).substringAfter(':')

@@ -3,11 +3,14 @@ package local.mp3player
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 private const val MAX_SIZE = 1200
@@ -39,6 +42,24 @@ private fun readEmbedded(context: Context, mp3: Uri): ByteArray? {
         retriever.release()
     }
 }
+
+/** Prépare l'image choisie (remise à l'endroit et réduite) pour l'enregistrer en jpg. */
+suspend fun readPickedImage(context: Context, uri: Uri): Bitmap = withContext(Dispatchers.IO) {
+    if (Build.VERSION.SDK_INT >= 28) {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val scale = MAX_SIZE.toFloat() / minOf(info.size.width, info.size.height)
+            if (scale < 1) {
+                decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
+            }
+        }
+    } else {
+        readFile(context, uri)?.let(::decode) ?: throw IOException("Image illisible")
+    }
+}
+
+fun Bitmap.toJpeg(): ByteArray =
+    ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
 
 /** Réduit les très grandes images dès le décodage pour ne pas saturer la mémoire. */
 private fun decode(bytes: ByteArray): Bitmap? {

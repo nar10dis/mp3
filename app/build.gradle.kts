@@ -16,8 +16,8 @@ android {
         applicationId = "local.mp3player"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
     }
     if (keystoreFile.exists()) {
         val keystore = Properties().apply { keystoreFile.inputStream().use { load(it) } }
@@ -44,5 +44,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
+    implementation(libs.jaudiotagger)
     testImplementation(libs.junit)
+    testImplementation(libs.json) // Android le fournit sur le téléphone, pas dans les tests
 }

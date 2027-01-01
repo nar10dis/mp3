@@ -37,7 +37,7 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 
 @Composable
-fun PlayerScreen(playing: NowPlaying, cover: ImageBitmap?, player: PlayerViewModel, onClose: () -> Unit) {
+fun PlayerScreen(playing: NowPlaying, cover: ImageBitmap?, player: PlayerViewModel, onEdit: () -> Unit, onClose: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val time by produceState(player.position to player.duration, playing.id) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -69,6 +69,11 @@ fun PlayerScreen(playing: NowPlaying, cover: ImageBitmap?, player: PlayerViewMod
                 IconAction(
                     R.drawable.ic_chevron_down, stringResource(R.string.close), onClose,
                     Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 14.dp, top = 8.dp)
+                        .background(Color.White, CircleShape),
+                )
+                IconAction(
+                    R.drawable.ic_dots_vertical, stringResource(R.string.edit), onEdit,
+                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 14.dp, top = 8.dp)
                         .background(Color.White, CircleShape),
                 )
             }

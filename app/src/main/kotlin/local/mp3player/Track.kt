@@ -1,15 +1,19 @@
 package local.mp3player
 
 import android.net.Uri
+import androidx.core.net.toUri
 
 data class Track(
-    val uri: Uri,
+    /** Adresse du fichier, qui sert aussi d'identifiant. */
+    val id: String,
     val fileName: String,
     val title: String,
     val artist: String?,
     /** Le jpg du dossier covers, s'il existe. */
     val cover: Uri?,
+    val modified: Long,
 ) {
+    val uri: Uri get() = id.toUri()
     val label: String get() = trackLabel(title, artist)
 }
 

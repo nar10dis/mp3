@@ -2,8 +2,6 @@ package local.mp3player
 
 import android.app.Application
 import android.content.ComponentName
-import android.util.Log
-import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
@@ -12,7 +10,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -58,11 +55,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish(player)
-
-        override fun onPlayerError(error: PlaybackException) {
-            Log.e("PlayerViewModel", "Lecture impossible", error)
-            Toast.makeText(getApplication(), R.string.playback_error, Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun publish(player: Player) {
@@ -79,12 +71,33 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         if (changed) {
-            coverJob?.cancel()
             _cover.value = null
-            if (item != null) coverJob = viewModelScope.launch {
-                _cover.value = loadCover(getApplication(), item.mediaId.toUri(), item.mediaMetadata.artworkUri)
-                    ?.asImageBitmap()
-            }
+            showCover(item)
+        }
+    }
+
+    private fun showCover(item: MediaItem?) {
+        coverJob?.cancel()
+        if (item != null) coverJob = viewModelScope.launch {
+            _cover.value = loadCover(getApplication(), item.mediaId.toUri(), item.mediaMetadata.artworkUri)
+                ?.asImageBitmap()
+        }
+    }
+
+    /** Libère le fichier s'il est en cours de lecture, le temps de le réécrire. */
+    fun beginEdit(id: String) {
+        controller?.run { if (currentMediaItem?.mediaId == id) stop() }
+    }
+
+    /** Met à jour la file d'attente, puis reprend la lecture là où elle en était. */
+    fun endEdit(track: Track) {
+        val player = controller ?: return
+        for (i in 0 until player.mediaItemCount) {
+            if (player.getMediaItemAt(i).mediaId == track.id) player.replaceMediaItem(i, track.toMediaItem())
+        }
+        if (player.currentMediaItem?.mediaId == track.id) {
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            showCover(player.currentMediaItem)
         }
     }
 
@@ -126,7 +139,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() = MediaController.releaseFuture(connection)
 
     private fun Track.toMediaItem() = MediaItem.Builder()
-        .setMediaId(uri.toString())
+        .setMediaId(id)
         .setMediaMetadata(
             MediaMetadata.Builder().setTitle(title).setArtist(artist).setArtworkUri(cover).build(),
         )

@@ -2,9 +2,13 @@ package local.mp3player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.util.Log
+import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -26,6 +30,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // pause quand on débranche le casque
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        player.addListener(SkipUnreadable(player))
         val openApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -44,6 +49,26 @@ class PlaybackService : MediaSessionService() {
         }
         session = null
         super.onDestroy()
+    }
+
+    /** Un fichier illisible ne doit pas couper la musique : on passe au suivant. */
+    private inner class SkipUnreadable(private val player: Player) : Player.Listener {
+        private var failures = 0
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) failures = 0
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e("PlaybackService", "Lecture impossible", error)
+            val title = player.mediaMetadata.title ?: ""
+            Toast.makeText(this@PlaybackService, getString(R.string.playback_error, title), Toast.LENGTH_LONG).show()
+            // La limite évite de tourner en rond si aucun fichier n'est lisible.
+            if (++failures < player.mediaItemCount && player.hasNextMediaItem()) {
+                player.seekToNextMediaItem()
+                player.prepare()
+            }
+        }
     }
 
     /** Media3 ne transmet pas l'adresse du fichier au service : on la retrouve dans mediaId. */

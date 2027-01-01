@@ -35,7 +35,7 @@ class MusicFolder(private val context: Context) {
         withContext(Dispatchers.IO) {
             val content = list(tree, DocumentsContract.getTreeDocumentId(tree))
             val entries = content.filter { !it.isFolder && isAudio(it.name) }
-            val covers = content.find { it.isFolder && it.name.equals(COVERS_FOLDER, ignoreCase = true) }
+            val covers = content.coversFolder()
                 ?.let { folder -> list(tree, folder.id).filter { !it.isFolder } }
                 .orEmpty()
                 .mapNotNull { file -> coverBaseName(file.name)?.let { it to file.id } }
@@ -60,12 +60,13 @@ class MusicFolder(private val context: Context) {
             val collator = Collator.getInstance()
             results.map { (entry, uri, tags) ->
                 Track(
-                    uri = uri,
+                    id = uri.toString(),
                     fileName = entry.name,
                     title = titleOrFileName(tags?.title, entry.name),
                     artist = tags?.artist?.trim()?.ifEmpty { null },
                     cover = covers[entry.name.substringBeforeLast('.')]
                         ?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it) },
+                    modified = entry.modified,
                 )
             }.sortedWith { a, b -> collator.compare(a.label, b.label) }
         }
@@ -87,6 +88,41 @@ class MusicFolder(private val context: Context) {
                 }
             }
         }
+    }
+
+    private fun List<Entry>.coversFolder() =
+        find { it.isFolder && it.name.equals(COVERS_FOLDER, ignoreCase = true) }
+
+    /** Enregistre la pochette dans covers/, sous le nom exact du morceau. */
+    suspend fun writeCover(tree: Uri, track: Track, jpeg: ByteArray) = withContext(Dispatchers.IO) {
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        val folderId = list(tree, root).coversFolder()?.id
+            ?: DocumentsContract.getDocumentId(create(tree, root, Document.MIME_TYPE_DIR, COVERS_FOLDER))
+        write(track.cover ?: create(tree, folderId, "image/jpeg", track.fileName.substringBeforeLast('.') + ".jpg"), jpeg)
+    }
+
+    suspend fun readData(tree: Uri): String? = withContext(Dispatchers.IO) {
+        findData(tree)?.let { uri -> context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }
+    }
+
+    suspend fun writeData(tree: Uri, text: String) = withContext(Dispatchers.IO) {
+        val uri = findData(tree)
+            ?: create(tree, DocumentsContract.getTreeDocumentId(tree), "application/json", DATA_FILE)
+        write(uri, text.encodeToByteArray())
+    }
+
+    private fun findData(tree: Uri): Uri? = list(tree, DocumentsContract.getTreeDocumentId(tree))
+        .find { it.name == DATA_FILE }
+        ?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
+
+    private fun create(tree: Uri, parentId: String, mimeType: String, name: String): Uri =
+        DocumentsContract.createDocument(
+            context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, parentId), mimeType, name,
+        ) ?: throw IOException("Création impossible : $name")
+
+    private fun write(uri: Uri, bytes: ByteArray) {
+        val output = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Écriture impossible : $uri")
+        output.use { it.write(bytes) }
     }
 
     /** Renvoie null si le fichier est illisible ; il reste listé sous son nom de fichier. */
@@ -138,5 +174,6 @@ class MusicFolder(private val context: Context) {
 
     private companion object {
         const val COVERS_FOLDER = "covers"
+        const val DATA_FILE = "mp3-tags.json"
     }
 }

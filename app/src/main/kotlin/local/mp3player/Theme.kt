@@ -27,6 +27,7 @@ object Palette {
     val WheelTrack = Color(0xFFDCDCDF)
     val Field = Color(0xFFF2F2F3)
     val FieldLine = Color(0xFFC9C9CD)
+    val ChipLine = Color(0xFFA9A9AE)
 }
 
 @OptIn(ExperimentalTextApi::class)
