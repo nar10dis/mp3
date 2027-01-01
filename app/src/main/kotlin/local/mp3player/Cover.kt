@@ -1,0 +1,52 @@
+package local.mp3player
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+private const val MAX_SIZE = 1200
+
+/** covers/nom.jpg, sinon l'image intégrée au mp3, sinon null (la note de musique). */
+suspend fun loadCover(context: Context, mp3: Uri, cover: Uri?): Bitmap? = withContext(Dispatchers.IO) {
+    cover?.let { readFile(context, it) }?.let(::decode) ?: readEmbedded(context, mp3)?.let(::decode)
+}
+
+private fun readFile(context: Context, uri: Uri): ByteArray? = try {
+    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+} catch (e: IOException) {
+    Log.w("Cover", "Pochette illisible : $uri", e)
+    null
+} catch (e: SecurityException) {
+    Log.w("Cover", "Pochette inaccessible : $uri", e)
+    null
+}
+
+private fun readEmbedded(context: Context, mp3: Uri): ByteArray? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, mp3)
+        retriever.embeddedPicture
+    } catch (e: RuntimeException) {
+        Log.w("Cover", "mp3 illisible : $mp3", e)
+        null
+    } finally {
+        retriever.release()
+    }
+}
+
+/** Réduit les très grandes images dès le décodage pour ne pas saturer la mémoire. */
+private fun decode(bytes: ByteArray): Bitmap? {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    var sample = 1
+    while (minOf(options.outWidth, options.outHeight) / (sample * 2) >= MAX_SIZE) sample *= 2
+    return BitmapFactory.decodeByteArray(
+        bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample },
+    )
+}

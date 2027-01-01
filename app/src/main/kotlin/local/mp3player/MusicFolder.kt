@@ -22,7 +22,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Lit les mp3 situés directement dans le dossier choisi (pas dans ses sous-dossiers). */
 class MusicFolder(private val context: Context) {
 
-    private data class Entry(val id: String, val name: String, val size: Long, val modified: Long)
+    private data class Entry(
+        val id: String, val name: String, val size: Long, val modified: Long, val isFolder: Boolean,
+    )
     private data class Tags(val title: String?, val artist: String?)
 
     // Ouvrir chaque mp3 est lent : on garde ses infos tant que le fichier n'a pas changé.
@@ -31,7 +33,13 @@ class MusicFolder(private val context: Context) {
 
     suspend fun load(tree: Uri, onProgress: (done: Int, total: Int) -> Unit): List<Track> =
         withContext(Dispatchers.IO) {
-            val entries = list(tree)
+            val content = list(tree, DocumentsContract.getTreeDocumentId(tree))
+            val entries = content.filter { !it.isFolder && isMp3(it.name) }
+            val covers = content.find { it.isFolder && it.name.equals(COVERS_FOLDER, ignoreCase = true) }
+                ?.let { folder -> list(tree, folder.id).filter { !it.isFolder } }
+                .orEmpty()
+                .mapNotNull { file -> coverBaseName(file.name)?.let { it to file.id } }
+                .toMap()
             val cache = readCache()
             val done = AtomicInteger()
 
@@ -56,14 +64,14 @@ class MusicFolder(private val context: Context) {
                     fileName = entry.name,
                     title = titleOrFileName(tags?.title, entry.name),
                     artist = tags?.artist?.trim()?.ifEmpty { null },
+                    cover = covers[entry.name.substringBeforeLast('.')]
+                        ?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it) },
                 )
             }.sortedWith { a, b -> collator.compare(a.label, b.label) }
         }
 
-    private fun list(tree: Uri): List<Entry> {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(
-            tree, DocumentsContract.getTreeDocumentId(tree),
-        )
+    private fun list(tree: Uri, folderId: String): List<Entry> {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId)
         val columns = arrayOf(
             Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_MIME_TYPE,
@@ -74,8 +82,8 @@ class MusicFolder(private val context: Context) {
             buildList {
                 while (it.moveToNext()) {
                     val name = it.getString(1) ?: continue
-                    if (it.getString(4) == Document.MIME_TYPE_DIR || !isMp3(name)) continue
-                    add(Entry(it.getString(0), name, it.getLong(2), it.getLong(3)))
+                    val isFolder = it.getString(4) == Document.MIME_TYPE_DIR
+                    add(Entry(it.getString(0), name, it.getLong(2), it.getLong(3), isFolder))
                 }
             }
         }
@@ -126,5 +134,9 @@ class MusicFolder(private val context: Context) {
             )
         }
         cacheFile.writeText(json.toString())
+    }
+
+    private companion object {
+        const val COVERS_FOLDER = "covers"
     }
 }

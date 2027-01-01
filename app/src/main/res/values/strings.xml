@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">mp3</string>
-    <string name="welcome">Choisis le dossier qui contient tes mp3.</string>
+    <string name="music">Musique</string>
+    <string name="no_folder">Aucun dossier choisi</string>
+    <string name="no_folder_help">Indique le dossier qui contient tes mp3 pour afficher tes titres.</string>
     <string name="choose_folder">Choisir un dossier</string>
-    <string name="change_folder">Dossier</string>
     <string name="empty_folder">Aucun mp3 dans ce dossier.</string>
     <string name="folder_error">Impossible de lire ce dossier. Il a peut-être été déplacé ou supprimé.</string>
     <string name="scanning">Lecture des titres… %1$d / %2$d</string>
+    <string name="settings">Réglages</string>
+    <string name="music_folder">Dossier de musique</string>
+    <string name="rescan">Relire le dossier</string>
+    <string name="close">Fermer</string>
+    <string name="play">Lecture</string>
+    <string name="pause">Pause</string>
+    <string name="next">Suivant</string>
+    <string name="previous">Précédent</string>
+    <string name="shuffle">Lecture aléatoire</string>
+    <string name="repeat">Répéter</string>
+    <string name="time">%1$s / %2$s</string>
+    <string name="playback_error">Impossible de lire ce fichier.</string>
 </resources>

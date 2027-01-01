@@ -19,12 +19,14 @@ import kotlinx.coroutines.launch
 data class Progress(val done: Int, val total: Int)
 
 data class LibraryState(
-    val hasFolder: Boolean,
+    val folder: Uri?,
     /** null tant que le dossier n'a pas été lu une première fois. */
     val tracks: List<Track>? = null,
     val progress: Progress? = null,
     val error: Boolean = false,
-)
+) {
+    val hasFolder: Boolean get() = folder != null
+}
 
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -32,7 +34,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private var folder: Uri? = prefs.getString("folder", null)?.toUri()
     private var job: Job? = null
 
-    private val _state = MutableStateFlow(LibraryState(hasFolder = folder != null))
+    private val _state = MutableStateFlow(LibraryState(folder))
     val state = _state.asStateFlow()
 
     fun chooseFolder(uri: Uri) {
@@ -47,7 +49,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         }
         folder = uri
         prefs.edit { putString("folder", uri.toString()) }
-        _state.value = LibraryState(hasFolder = true)
+        _state.value = LibraryState(uri)
         refresh()
     }
 
@@ -62,12 +64,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 val tracks = musicFolder.load(tree) { done, total ->
                     _state.update { it.copy(progress = Progress(done, total)) }
                 }
-                _state.value = LibraryState(hasFolder = true, tracks = tracks)
+                _state.value = LibraryState(tree, tracks)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e("LibraryViewModel", "Lecture du dossier impossible", e)
-                _state.value = LibraryState(hasFolder = true, error = true)
+                _state.value = LibraryState(tree, error = true)
             }
         }
     }

@@ -7,6 +7,8 @@ data class Track(
     val fileName: String,
     val title: String,
     val artist: String?,
+    /** Le jpg du dossier covers, s'il existe. */
+    val cover: Uri?,
 ) {
     val label: String get() = trackLabel(title, artist)
 }
@@ -19,3 +21,12 @@ fun titleOrFileName(title: String?, fileName: String): String =
 
 fun trackLabel(title: String, artist: String?): String =
     if (artist.isNullOrBlank()) title else "$title - $artist"
+
+/** "chanson.jpg" -> "chanson" ; null si ce n'est pas un jpg. */
+fun coverBaseName(fileName: String): String? =
+    if (fileName.endsWith(".jpg", true) || fileName.endsWith(".jpeg", true)) fileName.substringBeforeLast('.') else null
+
+fun formatTime(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0) / 1000
+    return "%d:%02d".format(seconds / 60, seconds % 60)
+}
