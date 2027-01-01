@@ -66,7 +66,11 @@ fun Wheel(
                     preview(current)
                     it.consume()
                 }
-                if (finished) seek(current)
+                if (finished) {
+                    // Sur un geste rapide, la dernière position n'arrive qu'au moment où le doigt se lève.
+                    currentEvent.changes.find { it.id == down.id }?.let { current = dragFraction(current, at(it.position)) }
+                    seek(current)
+                }
                 dragged = null
                 preview(null)
             }

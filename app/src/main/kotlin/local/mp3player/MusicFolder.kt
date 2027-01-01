@@ -19,7 +19,7 @@ import java.io.IOException
 import java.text.Collator
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Lit les mp3 situés directement dans le dossier choisi (pas dans ses sous-dossiers). */
+/** Lit les fichiers audio situés directement dans le dossier choisi (pas dans ses sous-dossiers). */
 class MusicFolder(private val context: Context) {
 
     private data class Entry(
@@ -27,14 +27,14 @@ class MusicFolder(private val context: Context) {
     )
     private data class Tags(val title: String?, val artist: String?)
 
-    // Ouvrir chaque mp3 est lent : on garde ses infos tant que le fichier n'a pas changé.
+    // Ouvrir chaque fichier est lent : on garde ses infos tant que le fichier n'a pas changé.
     private val cacheFile = File(context.filesDir, "tags-cache.json")
     private val readers = Dispatchers.IO.limitedParallelism(4)
 
     suspend fun load(tree: Uri, onProgress: (done: Int, total: Int) -> Unit): List<Track> =
         withContext(Dispatchers.IO) {
             val content = list(tree, DocumentsContract.getTreeDocumentId(tree))
-            val entries = content.filter { !it.isFolder && isMp3(it.name) }
+            val entries = content.filter { !it.isFolder && isAudio(it.name) }
             val covers = content.find { it.isFolder && it.name.equals(COVERS_FOLDER, ignoreCase = true) }
                 ?.let { folder -> list(tree, folder.id).filter { !it.isFolder } }
                 .orEmpty()

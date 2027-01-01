@@ -13,7 +13,9 @@ data class Track(
     val label: String get() = trackLabel(title, artist)
 }
 
-fun isMp3(fileName: String): Boolean = fileName.endsWith(".mp3", ignoreCase = true)
+private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")
+
+fun isAudio(fileName: String): Boolean = fileName.substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS
 
 /** Sans titre dans le fichier, on affiche le nom du fichier sans son extension. */
 fun titleOrFileName(title: String?, fileName: String): String =

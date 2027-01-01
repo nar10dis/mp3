@@ -20,10 +20,11 @@ class TrackTest {
         assertEquals("Vrai titre", titleOrFileName(" Vrai titre ", "x.mp3"))
     }
 
-    @Test fun `ne garde que les mp3`() {
-        assertTrue(isMp3("A.MP3"))
-        assertFalse(isMp3("a.jpg"))
-        assertFalse(isMp3("mp3"))
+    @Test fun `ne garde que les fichiers audio`() {
+        assertTrue(isAudio("A.MP3"))
+        assertTrue(isAudio("ma.chanson.m4a"))
+        assertFalse(isAudio("a.jpg"))
+        assertFalse(isAudio("mp3"))
     }
 
     @Test fun `la pochette porte le nom du mp3`() {

@@ -3,9 +3,9 @@
     <string name="app_name">mp3</string>
     <string name="music">Musique</string>
     <string name="no_folder">Aucun dossier choisi</string>
-    <string name="no_folder_help">Indique le dossier qui contient tes mp3 pour afficher tes titres.</string>
+    <string name="no_folder_help">Indique le dossier qui contient ta musique pour afficher tes titres.</string>
     <string name="choose_folder">Choisir un dossier</string>
-    <string name="empty_folder">Aucun mp3 dans ce dossier.</string>
+    <string name="empty_folder">Aucune musique dans ce dossier.</string>
     <string name="folder_error">Impossible de lire ce dossier. Il a peut-être été déplacé ou supprimé.</string>
     <string name="scanning">Lecture des titres… %1$d / %2$d</string>
     <string name="settings">Réglages</string>

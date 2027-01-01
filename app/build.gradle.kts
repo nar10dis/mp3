@@ -16,8 +16,8 @@ android {
         applicationId = "local.mp3player"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
     }
     if (keystoreFile.exists()) {
         val keystore = Properties().apply { keystoreFile.inputStream().use { load(it) } }
